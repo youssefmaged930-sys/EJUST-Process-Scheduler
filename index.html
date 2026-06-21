@@ -1,0 +1,1410 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
+  <title>⚡ EJUST SCHEDULER | Quantum CPU Visualizer</title>
+  <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=Space+Mono:ital,wght@0,400;0,700;1,400&family=Rajdhani:wght@300;400;600;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --c-bg: #02040d;
+      --c-panel: rgba(6,14,30,0.72);
+      --c-border: rgba(0,210,255,0.22);
+      --c-accent1: #00d4ff;
+      --c-accent2: #7c3aed;
+      --c-accent3: #10ffc0;
+      --c-glow1: rgba(0,212,255,0.35);
+      --c-text: #c8eeff;
+      --c-text-dim: #5d8da8;
+      --font-display: 'Orbitron', monospace;
+      --font-mono: 'Space Mono', monospace;
+      --font-ui: 'Rajdhani', sans-serif;
+    }
+    *, *::before, *::after { margin:0; padding:0; box-sizing:border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      min-height: 100vh;
+      background: var(--c-bg);
+      font-family: var(--font-ui);
+      color: var(--c-text);
+      overflow-x: hidden;
+      cursor: none;
+    }
+
+    /* ── CURSOR ── */
+    #cursor {
+      position:fixed; top:0; left:0; z-index:9999;
+      width:22px; height:22px;
+      border:2px solid var(--c-accent1);
+      border-radius:50%;
+      pointer-events:none;
+      transition:width .15s ease,height .15s ease,border-color .15s ease,transform .1s ease;
+      mix-blend-mode:screen;
+    }
+    #cursor-dot {
+      position:fixed; top:0; left:0; z-index:9999;
+      width:5px; height:5px;
+      background:var(--c-accent1);
+      border-radius:50%;
+      pointer-events:none;
+      mix-blend-mode:screen;
+    }
+    #cursor.hovering { width:34px; height:34px; border-color:var(--c-accent3); }
+
+    /* ── BACKGROUND LAYERS ── */
+    .bg-grid {
+      position:fixed; inset:0; z-index:0; pointer-events:none;
+      background-image:
+        linear-gradient(rgba(0,212,255,0.032) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(0,212,255,0.032) 1px, transparent 1px);
+      background-size:52px 52px;
+      animation:gridPulse 9s ease infinite;
+    }
+    @keyframes gridPulse { 0%,100%{opacity:.5} 50%{opacity:1} }
+
+    .bg-orbs { position:fixed; inset:0; z-index:0; pointer-events:none; overflow:hidden; }
+    .orb { position:absolute; border-radius:50%; filter:blur(90px); }
+    .orb1 { width:700px;height:700px;background:radial-gradient(circle,rgba(0,212,255,.11) 0%,transparent 70%);top:-20%;left:-15%;animation:o1 42s linear infinite; }
+    .orb2 { width:550px;height:550px;background:radial-gradient(circle,rgba(124,58,237,.13) 0%,transparent 70%);top:25%;right:-14%;animation:o2 55s linear infinite; }
+    .orb3 { width:450px;height:450px;background:radial-gradient(circle,rgba(16,255,192,.08) 0%,transparent 70%);bottom:2%;left:28%;animation:o3 38s linear infinite; }
+    @keyframes o1 { 0%{transform:translate(0,0) scale(1)} 33%{transform:translate(70px,90px) scale(1.09)} 66%{transform:translate(-45px,42px) scale(.94)} 100%{transform:translate(0,0) scale(1)} }
+    @keyframes o2 { 0%{transform:translate(0,0) scale(1)} 50%{transform:translate(-80px,-65px) scale(1.12)} 100%{transform:translate(0,0) scale(1)} }
+    @keyframes o3 { 0%{transform:translate(0,0) scale(1)} 40%{transform:translate(45px,-55px) scale(1.06)} 80%{transform:translate(-32px,32px) scale(.96)} 100%{transform:translate(0,0) scale(1)} }
+
+    .scanlines {
+      position:fixed; inset:0; z-index:1; pointer-events:none;
+      background:repeating-linear-gradient(0deg,transparent,transparent 2px,rgba(0,0,0,.04) 2px,rgba(0,0,0,.04) 4px);
+    }
+
+    /* ── TOP BAR ── */
+    .cpu-meter-bar {
+      height:2px;
+      background:linear-gradient(90deg,var(--c-accent1),var(--c-accent2),var(--c-accent3),var(--c-accent1));
+      background-size:300% 100%;
+      animation:meterShift 2.5s linear infinite;
+      position:fixed; top:0; left:0; right:0; z-index:9998;
+    }
+    @keyframes meterShift { from{background-position:0%} to{background-position:300%} }
+
+    /* ── PARTICLE CANVAS ── */
+    #particleCanvas {
+      position:fixed; inset:0; z-index:3; pointer-events:none;
+    }
+
+    /* ── LAYOUT ── */
+    .dashboard {
+      max-width:1540px; margin:0 auto;
+      padding:2.5rem 2rem;
+      position:relative; z-index:4;
+    }
+
+    /* ── HERO ── */
+    .hero {
+      position:relative; margin-bottom:2.5rem;
+      padding:2.4rem 2.8rem;
+      background:var(--c-panel);
+      backdrop-filter:blur(24px);
+      border-radius:0 2rem 2rem 0;
+      border:1px solid var(--c-border);
+      border-left:4px solid var(--c-accent1);
+      overflow:hidden;
+      animation:slideInLeft .7s cubic-bezier(.16,1,.3,1) both;
+    }
+    @keyframes slideInLeft { from{transform:translateX(-60px);opacity:0} to{transform:translateX(0);opacity:1} }
+    .hero::before {
+      content:''; position:absolute; inset:0;
+      background:linear-gradient(105deg,rgba(0,212,255,.05) 0%,transparent 60%);
+      pointer-events:none;
+    }
+    .hero::after {
+      content:'EJUST//OS';
+      position:absolute; right:2.5rem; top:50%;
+      transform:translateY(-50%);
+      font-family:var(--font-display); font-size:7rem; font-weight:900;
+      color:rgba(0,212,255,.035); letter-spacing:-4px;
+      user-select:none; pointer-events:none;
+    }
+    /* hero border glow pulse */
+    .hero { animation:slideInLeft .7s cubic-bezier(.16,1,.3,1) both, heroBorderPulse 4s 1s ease infinite; }
+    @keyframes heroBorderPulse {
+      0%,100% { border-left-color: var(--c-accent1); box-shadow: none; }
+      50%      { border-left-color: var(--c-accent3); box-shadow: -6px 0 28px rgba(16,255,192,.25); }
+    }
+    .hero h1 {
+      font-family:var(--font-display); font-size:2rem; font-weight:900; letter-spacing:2px;
+      background:linear-gradient(120deg,#fff 0%,var(--c-accent1) 45%,var(--c-accent3) 100%);
+      -webkit-background-clip:text; background-clip:text; color:transparent; line-height:1.1;
+    }
+    .hero-sub { display:flex; gap:1.5rem; margin-top:1rem; flex-wrap:wrap; align-items:center; }
+    .algo-pill {
+      font-family:var(--font-mono); font-size:.65rem;
+      padding:4px 14px; border-radius:100px;
+      border:1px solid var(--c-border); color:var(--c-accent1);
+      background:rgba(0,212,255,.06); letter-spacing:1px;
+      animation:fadeUp .5s ease both;
+      transition:all .2s;
+    }
+    .algo-pill:hover { background:rgba(0,212,255,.15); border-color:var(--c-accent1); transform:translateY(-2px); }
+    .algo-pill:nth-child(1){animation-delay:.2s} .algo-pill:nth-child(2){animation-delay:.32s}
+    .algo-pill:nth-child(3){animation-delay:.44s} .algo-pill:nth-child(4){animation-delay:.56s}
+    @keyframes fadeUp { from{transform:translateY(12px);opacity:0} to{transform:translateY(0);opacity:1} }
+    .live-badge {
+      display:inline-flex; align-items:center; gap:6px;
+      font-family:var(--font-mono); font-size:.65rem;
+      color:#10ffc0; letter-spacing:1px;
+      background:rgba(16,255,192,.08); border:1px solid rgba(16,255,192,.3);
+      border-radius:100px; padding:4px 12px;
+      animation:fadeUp .5s .7s ease both;
+    }
+    .live-dot {
+      width:7px; height:7px; border-radius:50%; background:#10ffc0;
+      animation:livePulse 1.4s ease infinite;
+    }
+    @keyframes livePulse { 0%,100%{opacity:1;transform:scale(1)} 50%{opacity:.3;transform:scale(.6)} }
+
+    /* clock */
+    #clock {
+      margin-left:auto;
+      font-family:var(--font-mono); font-size:.7rem;
+      color:rgba(0,212,255,.5); letter-spacing:2px;
+      animation:fadeUp .5s .9s ease both;
+    }
+
+    /* ── CONTROLS ── */
+    .control-glass {
+      background:var(--c-panel); backdrop-filter:blur(20px);
+      border-radius:1.6rem; padding:1.6rem 2rem;
+      margin-bottom:2rem;
+      display:flex; flex-wrap:wrap; gap:1.8rem; align-items:flex-end;
+      border:1px solid var(--c-border);
+      position:relative; overflow:hidden;
+      animation:slideInLeft .7s .1s cubic-bezier(.16,1,.3,1) both;
+    }
+    .control-glass::before {
+      content:''; position:absolute; inset:0;
+      background:linear-gradient(135deg,rgba(124,58,237,.06) 0%,transparent 55%);
+      pointer-events:none;
+    }
+    .ctrl-group { display:flex; flex-direction:column; gap:.5rem; flex:1 0 155px; }
+    .ctrl-group label {
+      font-family:var(--font-mono); font-weight:700; font-size:.6rem;
+      text-transform:uppercase; letter-spacing:3px; color:var(--c-text-dim);
+    }
+    select, input[type="number"] {
+      background:rgba(0,0,0,.5); backdrop-filter:blur(4px);
+      border:1px solid rgba(0,212,255,.25);
+      padding:.75rem 1.1rem; border-radius:.5rem;
+      font-size:.85rem; font-weight:600; color:#e8f6ff;
+      font-family:var(--font-ui); transition:all .22s;
+      appearance:none; -webkit-appearance:none;
+    }
+    select:focus, input[type="number"]:focus {
+      border-color:var(--c-accent1);
+      box-shadow:0 0 0 3px var(--c-glow1),0 0 18px rgba(0,212,255,.3);
+      outline:none; background:rgba(0,10,20,.7);
+    }
+    select:hover, input[type="number"]:hover { border-color:rgba(0,212,255,.55); }
+
+    /* ── RUN BUTTON ── */
+    .btn-run {
+      position:relative; background:transparent;
+      border:none; padding:0; cursor:none; outline:none;
+    }
+    .btn-run-inner {
+      display:flex; align-items:center; gap:10px;
+      background:linear-gradient(110deg,#0a1628,#0e2a4a);
+      border:1px solid var(--c-accent1);
+      padding:.78rem 2.2rem; border-radius:.5rem;
+      font-family:var(--font-display); font-weight:700; font-size:.75rem;
+      letter-spacing:2px; color:var(--c-accent1);
+      transition:all .25s cubic-bezier(.2,.9,.4,1.1);
+      white-space:nowrap; position:relative; overflow:hidden;
+    }
+    .btn-run-inner::before {
+      content:''; position:absolute; inset:0;
+      background:linear-gradient(110deg,transparent 30%,rgba(0,212,255,.15) 50%,transparent 70%);
+      transform:translateX(-100%); transition:transform .55s ease;
+    }
+    .btn-run:hover .btn-run-inner::before { transform:translateX(100%); }
+    .btn-run:hover .btn-run-inner {
+      border-color:var(--c-accent3); color:var(--c-accent3);
+      box-shadow:0 0 30px rgba(0,212,255,.45),inset 0 0 20px rgba(0,212,255,.06);
+      transform:translateY(-3px);
+    }
+    .btn-run:active .btn-run-inner { transform:translateY(0) scale(.97); }
+    .btn-icon {
+      width:18px; height:18px; border-radius:50%;
+      border:2px solid currentColor;
+      display:flex; align-items:center; justify-content:center;
+      font-size:8px;
+      animation:iconSpin 0s linear;
+    }
+    .btn-run:hover .btn-icon { animation:iconSpin 1s linear infinite; }
+    @keyframes iconSpin { from{transform:rotate(0)} to{transform:rotate(360deg)} }
+    @keyframes runFlash {
+      0%   { box-shadow:0 0 0 0 rgba(0,212,255,.8); }
+      60%  { box-shadow:0 0 0 22px rgba(0,212,255,0); }
+      100% { box-shadow:0 0 0 0 rgba(0,212,255,0); }
+    }
+    .run-animation .btn-run-inner { animation:runFlash .65s ease-out; }
+
+    /* ── PROCESS PANEL ── */
+    .process-panel {
+      background:var(--c-panel); backdrop-filter:blur(18px);
+      border-radius:1.6rem; padding:1.5rem 1.8rem;
+      margin-bottom:2rem; border:1px solid var(--c-border);
+      animation:slideInLeft .7s .2s cubic-bezier(.16,1,.3,1) both;
+    }
+    .section-title {
+      font-family:var(--font-display); font-weight:700; font-size:.72rem;
+      letter-spacing:3px; margin-bottom:1.2rem;
+      display:flex; align-items:center; gap:14px; color:var(--c-accent1);
+    }
+    .section-title::before {
+      content:''; display:block; width:3px; height:18px;
+      background:linear-gradient(to bottom,var(--c-accent1),var(--c-accent2));
+      border-radius:2px; flex-shrink:0;
+      animation:accentPulse 2.5s ease infinite;
+    }
+    @keyframes accentPulse {
+      0%,100%{ box-shadow:0 0 0 0 rgba(0,212,255,0); }
+      50%    { box-shadow:0 0 8px 2px rgba(0,212,255,.5); }
+    }
+    .badge-tag {
+      font-family:var(--font-mono); font-size:.58rem;
+      padding:3px 10px; border-radius:100px;
+      border:1px solid rgba(0,212,255,.25); color:var(--c-text-dim); letter-spacing:1px;
+    }
+    .table-wrapper { overflow-x:auto; border-radius:1rem; }
+    table { width:100%; border-collapse:collapse; }
+    th {
+      background:rgba(0,20,40,.8); padding:13px 10px; text-align:center;
+      font-family:var(--font-mono); font-size:.62rem; letter-spacing:2px;
+      color:var(--c-text-dim); font-weight:700; border-bottom:1px solid var(--c-border);
+    }
+    td {
+      padding:10px 8px; text-align:center;
+      border-bottom:1px solid rgba(0,150,200,.1);
+      color:#d8eeff; transition:background .2s; font-size:.9rem;
+    }
+    tr { transition:all .18s; }
+    tr:hover td { background:rgba(0,212,255,.06); }
+    tr.new-row-anim { animation:rowSlideIn .35s cubic-bezier(.16,1,.3,1) both; }
+    @keyframes rowSlideIn { from{transform:translateX(-20px);opacity:0} to{transform:translateX(0);opacity:1} }
+
+    .process-input {
+      background:rgba(0,0,0,.55); border:1px solid rgba(0,212,255,.2);
+      padding:7px 10px; border-radius:6px; width:90px; text-align:center;
+      color:white; font-family:var(--font-mono); font-size:.78rem; font-weight:700;
+      transition:all .2s;
+    }
+    .process-input:focus { border-color:var(--c-accent1); box-shadow:0 0 0 3px var(--c-glow1); outline:none; background:rgba(0,15,30,.8); }
+    .process-input:hover { border-color:rgba(0,212,255,.5); }
+    .p-chip { display:inline-block; padding:3px 10px; border-radius:100px; font-family:var(--font-mono); font-size:.7rem; font-weight:700; border:1px solid; animation:fadeUp .3s ease both; }
+    .remove-btn {
+      background:rgba(220,38,38,.12); color:rgba(255,120,120,.85);
+      border:1px solid rgba(180,30,30,.4); padding:5px 14px; border-radius:6px;
+      font-family:var(--font-mono); font-size:.65rem; letter-spacing:1px;
+      cursor:none; transition:all .2s;
+    }
+    .remove-btn:hover { background:rgba(220,38,38,.35); color:#fff; border-color:#ef4444; box-shadow:0 0 12px rgba(239,68,68,.4); }
+    .add-row-btn {
+      margin-top:1rem; background:rgba(0,212,255,.06);
+      border:1px dashed rgba(0,212,255,.35); padding:9px 24px; border-radius:8px;
+      font-family:var(--font-display); font-size:.65rem; letter-spacing:2px;
+      color:var(--c-accent1); cursor:none; transition:all .22s;
+    }
+    .add-row-btn:hover { background:rgba(0,212,255,.14); border-color:var(--c-accent1); box-shadow:0 0 20px rgba(0,212,255,.25); transform:translateY(-2px); }
+
+    /* ── RESULTS ── */
+    .results {
+      display:flex; flex-wrap:wrap; gap:1.8rem;
+      animation:slideInLeft .7s .35s cubic-bezier(.16,1,.3,1) both;
+    }
+    .gantt-card, .stats-card {
+      background:var(--c-panel); backdrop-filter:blur(18px);
+      border-radius:1.6rem; padding:1.5rem;
+      border:1px solid var(--c-border);
+      transition:all .3s cubic-bezier(.2,.9,.4,1.1);
+      position:relative; overflow:hidden;
+    }
+    .gantt-card::after, .stats-card::after {
+      content:''; position:absolute; inset:0;
+      background:linear-gradient(135deg,rgba(0,212,255,.03) 0%,transparent 50%);
+      pointer-events:none;
+    }
+    .gantt-card:hover, .stats-card:hover {
+      transform:translateY(-5px);
+      border-color:rgba(0,212,255,.45);
+      box-shadow:0 28px 55px -15px rgba(0,120,200,.28);
+    }
+    .gantt-card { flex:2.2; min-width:300px; }
+    .stats-card { flex:1.2; min-width:260px; }
+
+    /* canvas wrapper for scan-line overlay */
+    .canvas-wrap { position:relative; margin-top:12px; }
+    canvas#ganttCanvas {
+      width:100%; background:rgba(0,3,10,.6);
+      border-radius:1rem; cursor:none;
+      display:block; transition:filter .25s;
+    }
+    canvas#ganttCanvas:hover { filter:drop-shadow(0 0 12px rgba(0,212,255,.35)); }
+
+    /* scan line overlay on canvas */
+    .scan-overlay {
+      position:absolute; top:0; left:0; right:0; bottom:0;
+      border-radius:1rem; pointer-events:none; overflow:hidden;
+    }
+    .scan-line {
+      position:absolute; top:0; left:0; right:0; height:2px;
+      background:linear-gradient(90deg,transparent,var(--c-accent1),transparent);
+      opacity:0;
+      animation:scanDown 0s linear; /* driven by JS */
+    }
+
+    /* gantt legend */
+    .gantt-legend { margin-top:10px; display:flex; gap:16px; flex-wrap:wrap; }
+    .legend-item {
+      display:flex; align-items:center; gap:6px;
+      font-family:var(--font-mono); font-size:.6rem;
+      color:var(--c-text-dim); letter-spacing:.5px;
+      animation:fadeUp .3s ease both;
+    }
+    .legend-dot { width:10px; height:10px; border-radius:3px; flex-shrink:0; }
+
+    /* ── STATS TABLE ── */
+    .stats-table { width:100%; font-size:.78rem; }
+    .stats-table th { font-size:.58rem; padding:10px 6px; letter-spacing:1.5px; }
+    .stats-table td { padding:9px 6px; }
+    .stats-scroll { max-height:260px; overflow-y:auto; scrollbar-width:thin; scrollbar-color:rgba(0,212,255,.3) transparent; }
+
+    .avg-values {
+      margin-top:1rem; background:rgba(0,10,25,.8);
+      border-radius:.8rem; padding:.85rem 1rem;
+      display:flex; justify-content:space-around; gap:8px; flex-wrap:wrap;
+      border:1px solid var(--c-border);
+    }
+    .avg-item { display:flex; flex-direction:column; align-items:center; gap:3px; }
+    .avg-label { font-family:var(--font-mono); font-size:.55rem; letter-spacing:2px; color:var(--c-text-dim); }
+    .avg-val {
+      font-family:var(--font-display); font-size:1.4rem; font-weight:700;
+      color:var(--c-accent1); line-height:1;
+      animation:numReveal .5s cubic-bezier(.16,1,.3,1) both;
+    }
+    .avg-val.wt { color:var(--c-accent3); }
+    @keyframes numReveal {
+      from { transform:scale(.5) translateY(10px); opacity:0; filter:blur(6px); }
+      to   { transform:scale(1) translateY(0); opacity:1; filter:blur(0); }
+    }
+
+    .algo-info-bar {
+      margin-top:10px; padding:9px 14px;
+      background:rgba(0,5,15,.7); border-radius:.6rem;
+      border-left:3px solid var(--c-accent2);
+      font-family:var(--font-mono); font-size:.65rem;
+      color:var(--c-text-dim); letter-spacing:.5px; line-height:1.5;
+    }
+
+    /* typing cursor blink in algo info */
+    .algo-info-bar::after {
+      content:'▊'; animation:blink .9s step-end infinite; color:var(--c-accent2);
+    }
+    @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0} }
+
+    /* ── TOOLTIP ── */
+    #ganttTooltip {
+      position:fixed; background:rgba(2,8,20,.94);
+      backdrop-filter:blur(16px); color:var(--c-accent3);
+      padding:8px 16px; border-radius:6px;
+      font-family:var(--font-mono); font-size:.7rem; font-weight:700;
+      border:1px solid rgba(0,212,255,.35); border-left:3px solid var(--c-accent1);
+      pointer-events:none; z-index:9500; white-space:nowrap;
+      transition:opacity .06s linear;
+      box-shadow:0 6px 24px rgba(0,0,0,.55),0 0 20px rgba(0,212,255,.18);
+      letter-spacing:.5px;
+    }
+
+    /* corner accent */
+    .corner-accent {
+      position:fixed; bottom:1.5rem; right:1.5rem;
+      font-family:var(--font-mono); font-size:.5rem;
+      color:rgba(0,212,255,.2); letter-spacing:2px;
+      z-index:100; writing-mode:vertical-rl;
+    }
+
+    /* proc swatch */
+    .proc-color-swatch { display:inline-block; width:8px; height:8px; border-radius:2px; margin-right:4px; vertical-align:middle; }
+
+    /* quantum toggle */
+    .quantum-field { transition:opacity .3s ease,filter .3s ease; }
+    .quantum-field.disabled { opacity:.35; filter:grayscale(.5); pointer-events:none; }
+
+    /* ── GANTT PROGRESS BAR (below canvas) ── */
+    #ganttProgress {
+      height:3px; border-radius:3px; margin-top:6px;
+      background:rgba(0,212,255,.1);
+      overflow:hidden; position:relative;
+    }
+    #ganttProgressFill {
+      height:100%; width:0%;
+      background:linear-gradient(90deg,var(--c-accent1),var(--c-accent3));
+      border-radius:3px;
+      transition:width 1.2s cubic-bezier(.16,1,.3,1);
+      box-shadow:0 0 8px rgba(0,212,255,.6);
+    }
+
+    @media (max-width:700px) {
+      .dashboard { padding:1rem; }
+      .hero h1 { font-size:1.3rem; }
+      .hero::after { display:none; }
+    }
+    /* ── MLFQ QUEUE LANE BADGES ── */
+    .mlfq-queue-badge {
+      display:inline-flex; align-items:center; gap:6px;
+      font-family:var(--font-mono); font-size:.58rem; letter-spacing:1.5px;
+      padding:3px 10px; border-radius:100px;
+      border:1px solid; margin-bottom:4px;
+    }
+    .mlfq-q1 { color:#f97316; border-color:#f9731655; background:rgba(249,115,22,.08); }
+    .mlfq-q2 { color:#a855f7; border-color:#a855f755; background:rgba(168,85,247,.08); }
+    .mlfq-q3 { color:#10b981; border-color:#10b98155; background:rgba(16,185,129,.08); }
+    /* canvas tall enough for 3 queue rows */
+    canvas#ganttCanvas.mlfq-mode { height:auto; }
+  </style>
+</head>
+<body>
+<div class="cpu-meter-bar"></div>
+<div class="bg-grid"></div>
+<div class="bg-orbs"><div class="orb orb1"></div><div class="orb orb2"></div><div class="orb orb3"></div></div>
+<div class="scanlines"></div>
+<canvas id="particleCanvas"></canvas>
+<div id="cursor"></div>
+<div id="cursor-dot"></div>
+<div id="ganttTooltip" style="display:none;"></div>
+<div class="corner-accent">EJUST//SCHED v3.0</div>
+
+<div class="dashboard">
+  <!-- HERO -->
+  <div class="hero">
+    <h1>EJUST SCHEDULER</h1>
+    <div class="hero-sub">
+      <span class="algo-pill">FCFS</span>
+      <span class="algo-pill">SJF</span>
+      <span class="algo-pill">SRTF</span>
+      <span class="algo-pill">ROUND ROBIN</span>
+      <span class="algo-pill">MLFQ</span>
+      <span class="live-badge"><span class="live-dot"></span>REAL-TIME SIMULATION</span>
+      <span id="clock"></span>
+    </div>
+  </div>
+
+  <!-- CONTROLS -->
+  <div class="control-glass">
+    <div class="ctrl-group">
+      <label>// ALGORITHM</label>
+      <select id="algoSelect">
+        <option value="FCFS">First Come First Serve (FCFS)</option>
+        <option value="SJF">Shortest Job First (Non-preemptive)</option>
+        <option value="SRTF">SRTF — Preemptive SJF</option>
+        <option value="RR">Round Robin (RR)</option>
+        <option value="MLFQ">MLFQ — Multi-Level Feedback Queue</option>
+      </select>
+    </div>
+    <div class="ctrl-group quantum-field" id="quantumGroup">
+      <label>// TIME QUANTUM (RR)</label>
+      <input type="number" id="quantumInput" value="2" step="1" min="1">
+    </div>
+    <div class="ctrl-group quantum-field disabled" id="mlfqGroup">
+      <label>// Q1 QUANTUM &nbsp;<span style="color:var(--c-accent3);font-size:.55rem;">Q2 QUANTUM</span></label>
+      <div style="display:flex;gap:8px;">
+        <input type="number" id="mlfqQ1" value="2" step="1" min="1" style="width:70px;" title="Queue 1 quantum (RR)">
+        <input type="number" id="mlfqQ2" value="4" step="1" min="1" style="width:70px;" title="Queue 2 quantum (RR)">
+      </div>
+    </div>
+    <div class="ctrl-group" style="flex:0 0 auto;">
+      <label>// EXECUTE</label>
+      <button class="btn-run" id="runBtn">
+        <div class="btn-run-inner">
+          <span class="btn-icon">▶</span>
+          RUN SIMULATION
+        </div>
+      </button>
+    </div>
+  </div>
+
+  <!-- PROCESS TABLE -->
+  <div class="process-panel">
+    <div class="section-title">PROCESS CONTROL BLOCK<span class="badge-tag">arrival · burst</span></div>
+    <div class="table-wrapper">
+      <table id="processTable">
+        <thead><tr><th>PROCESS ID</th><th>ARRIVAL TIME</th><th>BURST TIME</th><th>ACTION</th></tr></thead>
+        <tbody id="tableBody"></tbody>
+      </table>
+    </div>
+    <div style="display:flex;gap:.8rem;flex-wrap:wrap;margin-top:1rem;">
+      <button id="addProcessBtn" class="add-row-btn">+ SPAWN PROCESS</button>
+      <button id="randomBtn" class="add-row-btn rnd-btn">⚄ RANDOMIZE</button>
+    </div>
+  </div>
+
+  <!-- RESULTS -->
+  <div class="results">
+    <div class="gantt-card">
+      <div class="section-title">GANTT CHART — TIMELINE</div>
+      <div class="canvas-wrap">
+        <canvas id="ganttCanvas" width="1100" height="200"></canvas>
+        <div class="scan-overlay"><div class="scan-line" id="scanLine"></div></div>
+      </div>
+      <div id="ganttProgress"><div id="ganttProgressFill"></div></div>
+      <div class="gantt-legend" id="ganttLegend"></div>
+    </div>
+
+    <div class="stats-card">
+      <div class="section-title">PERFORMANCE METRICS</div>
+      <div class="stats-scroll">
+        <table class="stats-table" id="statsTable">
+          <thead><tr><th>PROC</th><th>AT</th><th>BT</th><th>CT</th><th>TAT</th><th>WT</th></tr></thead>
+          <tbody id="statsBody"></tbody>
+        </table>
+      </div>
+      <div id="avgStats" class="avg-values"></div>
+      <div id="algoInfo" class="algo-info-bar"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ═══════════════════════════════════════
+   CURSOR
+═══════════════════════════════════════ */
+const cursorEl  = document.getElementById('cursor');
+const cursorDot = document.getElementById('cursor-dot');
+let mx = 0, my = 0, cx = 0, cy = 0;
+document.addEventListener('mousemove', e => { mx = e.clientX; my = e.clientY; });
+(function animCursor() {
+  cx += (mx - cx) * 0.38;   // snappier lerp — feels stable, not floaty
+  cy += (my - cy) * 0.38;
+  const r = cursorEl.classList.contains('hovering') ? 17 : 11;
+  cursorEl.style.left  = (cx - r) + 'px';
+  cursorEl.style.top   = (cy - r) + 'px';
+  cursorDot.style.left = (mx - 2.5) + 'px';
+  cursorDot.style.top  = (my - 2.5) + 'px';
+  requestAnimationFrame(animCursor);
+})();
+document.querySelectorAll('button,select,input,a').forEach(el => {
+  el.addEventListener('mouseenter', () => cursorEl.classList.add('hovering'));
+  el.addEventListener('mouseleave', () => cursorEl.classList.remove('hovering'));
+});
+
+/* ═══════════════════════════════════════
+   CLOCK
+═══════════════════════════════════════ */
+const clockEl = document.getElementById('clock');
+function updateClock() {
+  const n = new Date();
+  const pad = v => String(v).padStart(2,'0');
+  clockEl.textContent = `${pad(n.getHours())}:${pad(n.getMinutes())}:${pad(n.getSeconds())}`;
+}
+updateClock(); setInterval(updateClock, 1000);
+
+/* ═══════════════════════════════════════
+   PARTICLE SYSTEM
+═══════════════════════════════════════ */
+const pCanvas = document.getElementById('particleCanvas');
+const pCtx    = pCanvas.getContext('2d');
+let particles = [];
+
+function resizePCanvas() {
+  pCanvas.width  = window.innerWidth;
+  pCanvas.height = window.innerHeight;
+}
+resizePCanvas();
+window.addEventListener('resize', resizePCanvas);
+
+function spawnBurst(x, y, color, count=40) {
+  for (let i = 0; i < count; i++) {
+    const angle = (Math.random() * Math.PI * 2);
+    const speed = 2 + Math.random() * 7;
+    particles.push({
+      x, y, vx: Math.cos(angle)*speed, vy: Math.sin(angle)*speed,
+      life: 1, decay: 0.018 + Math.random()*0.025,
+      size: 1.5 + Math.random()*3.5,
+      color, trail: []
+    });
+  }
+}
+
+function spawnRing(x, y, color) {
+  // ring expand
+  particles.push({ type:'ring', x, y, r:0, maxR:120, life:1, decay:.028, color });
+}
+
+(function animParticles() {
+  pCtx.clearRect(0,0,pCanvas.width,pCanvas.height);
+  particles = particles.filter(p => p.life > 0);
+  for (const p of particles) {
+    if (p.type === 'ring') {
+      p.r += (p.maxR - p.r) * 0.12;
+      pCtx.beginPath();
+      pCtx.arc(p.x, p.y, p.r, 0, Math.PI*2);
+      pCtx.strokeStyle = p.color + Math.floor(p.life*200).toString(16).padStart(2,'0');
+      pCtx.lineWidth = 2;
+      pCtx.stroke();
+      p.life -= p.decay;
+      continue;
+    }
+    p.trail.push({x:p.x, y:p.y});
+    if (p.trail.length > 5) p.trail.shift();
+    p.x += p.vx; p.y += p.vy;
+    p.vx *= 0.94; p.vy *= 0.94; p.vy += 0.08; // gravity
+    p.life -= p.decay;
+    const alpha = Math.floor(p.life * 255).toString(16).padStart(2,'0');
+    // trail
+    for (let t = 0; t < p.trail.length; t++) {
+      const ta = Math.floor((t/p.trail.length) * p.life * 120).toString(16).padStart(2,'0');
+      pCtx.beginPath();
+      pCtx.arc(p.trail[t].x, p.trail[t].y, p.size*0.5*(t/p.trail.length), 0, Math.PI*2);
+      pCtx.fillStyle = p.color + ta;
+      pCtx.fill();
+    }
+    pCtx.beginPath();
+    pCtx.arc(p.x, p.y, p.size, 0, Math.PI*2);
+    pCtx.fillStyle = p.color + alpha;
+    pCtx.fill();
+  }
+  requestAnimationFrame(animParticles);
+})();
+
+/* ═══════════════════════════════════════
+   DEFAULTS
+═══════════════════════════════════════ */
+let processes = [
+  { id:"P1", arrival:0, burst:6 },
+  { id:"P2", arrival:1, burst:2 },
+  { id:"P3", arrival:2, burst:8 },
+  { id:"P4", arrival:3, burst:4 }
+];
+
+const PALETTE = [
+  { bg:'#3b82f6', border:'#93c5fd' },
+  { bg:'#10b981', border:'#6ee7b7' },
+  { bg:'#f97316', border:'#fed7aa' },
+  { bg:'#ef4444', border:'#fca5a5' },
+  { bg:'#a855f7', border:'#d8b4fe' },
+  { bg:'#ec4899', border:'#f9a8d4' },
+  { bg:'#06b6d4', border:'#67e8f9' },
+  { bg:'#84cc16', border:'#bef264' },
+  { bg:'#facc15', border:'#fde68a' },
+];
+
+/* DOM */
+const algoSelect   = document.getElementById('algoSelect');
+const quantumGroup = document.getElementById('quantumGroup');
+const quantumInput = document.getElementById('quantumInput');
+const runBtn       = document.getElementById('runBtn');
+const tableBody    = document.getElementById('tableBody');
+const addBtn       = document.getElementById('addProcessBtn');
+const ganttCanvas  = document.getElementById('ganttCanvas');
+const ctx          = ganttCanvas.getContext('2d');
+const statsBody    = document.getElementById('statsBody');
+const avgStatsDiv  = document.getElementById('avgStats');
+const algoInfoDiv  = document.getElementById('algoInfo');
+const tooltip      = document.getElementById('ganttTooltip');
+const ganttLegend  = document.getElementById('ganttLegend');
+const scanLine     = document.getElementById('scanLine');
+const progressFill = document.getElementById('ganttProgressFill');
+
+/* ═══════════════════════════════════════
+   PROCESS TABLE
+═══════════════════════════════════════ */
+function renderProcessTable() {
+  tableBody.innerHTML = '';
+  processes.forEach((p, idx) => {
+    const col = PALETTE[idx % PALETTE.length];
+    const row = document.createElement('tr');
+    row.classList.add('new-row-anim');
+    row.style.animationDelay = (idx * 0.04) + 's';
+    row.innerHTML = `
+      <td>
+        <span class="p-chip" style="color:${col.bg};border-color:${col.bg}33;background:${col.bg}18;">
+          <input type="text" class="process-input" value="${escapeHtml(p.id)}"
+            data-field="id" data-idx="${idx}"
+            style="width:72px;background:transparent;border:none;box-shadow:none;color:${col.bg};font-size:.8rem;padding:0;">
+        </span>
+      </td>
+      <td><input type="number" class="process-input" value="${p.arrival}" data-field="arrival" data-idx="${idx}" step="1"></td>
+      <td><input type="number" class="process-input" value="${p.burst}"   data-field="burst"   data-idx="${idx}" step="1" min="1"></td>
+      <td><button class="remove-btn" data-idx="${idx}">✕ KILL</button></td>
+    `;
+    tableBody.appendChild(row);
+  });
+  attachProcessEvents();
+}
+
+function attachProcessEvents() {
+  document.querySelectorAll('.process-input').forEach(inp => {
+    inp.removeEventListener('change', handleInputChange);
+    inp.addEventListener('change', handleInputChange);
+  });
+  document.querySelectorAll('.remove-btn').forEach(btn => {
+    btn.removeEventListener('click', handleRemove);
+    btn.addEventListener('click', handleRemove);
+    btn.addEventListener('mouseenter', () => cursorEl.classList.add('hovering'));
+    btn.addEventListener('mouseleave', () => cursorEl.classList.remove('hovering'));
+  });
+}
+
+function handleInputChange(e) {
+  const idx   = parseInt(e.target.dataset.idx);
+  const field = e.target.dataset.field;
+  let val = field === 'id' ? e.target.value.trim() : Number(e.target.value);
+  if (field === 'arrival') val = isNaN(val) ? 0 : Math.max(0, val);
+  if (field === 'burst')   val = (isNaN(val)||val<=0) ? 1 : val;
+  if (field === 'id' && val === '') val = `P${idx+1}`;
+  processes[idx][field] = val;
+  renderProcessTable();
+}
+
+function handleRemove(e) {
+  const idx = parseInt(e.target.dataset.idx);
+  if (processes.length > 1) { processes.splice(idx,1); renderProcessTable(); }
+}
+
+function escapeHtml(str) {
+  return String(str).replace(/[&<>]/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[m]));
+}
+
+addBtn.addEventListener('click', () => {
+  processes.push({ id:`P${processes.length+1}`, arrival:0, burst:2 });
+  renderProcessTable();
+});
+
+const randomBtn = document.getElementById('randomBtn');
+randomBtn.addEventListener('click', () => {
+  processes.push({ id:`P${processes.length+1}`, arrival:Math.floor(Math.random()*7), burst:Math.floor(Math.random()*6)+1 });
+  renderProcessTable();
+});
+
+/* ═══════════════════════════════════════
+   ALGORITHMS
+═══════════════════════════════════════ */
+function simulateFCFS(procList) {
+  const procs = procList.map(p=>({...p})).sort((a,b)=>a.arrival-b.arrival);
+  let time=0; const schedule=[],comp=new Map();
+  for(const p of procs){
+    if(time<p.arrival){schedule.push({processId:"Idle",start:time,end:p.arrival});time=p.arrival;}
+    schedule.push({processId:p.id,start:time,end:time+p.burst});
+    comp.set(p.id,time+p.burst); time+=p.burst;
+  }
+  return {schedule,stats:procs.map(p=>buildStat(p,comp))};
+}
+
+function simulateSJF(procList) {
+  let procs=procList.map(p=>({...p,completed:false})); let time=0;
+  const schedule=[],comp=new Map();
+  while(procs.some(p=>!p.completed)){
+    let avail=procs.filter(p=>!p.completed&&p.arrival<=time);
+    if(!avail.length){
+      let next=Math.min(...procs.filter(p=>!p.completed).map(p=>p.arrival));
+      schedule.push({processId:"Idle",start:time,end:next});time=next;continue;
+    }
+    avail.sort((a,b)=>a.burst-b.burst);const sel=avail[0];
+    schedule.push({processId:sel.id,start:time,end:time+sel.burst});
+    comp.set(sel.id,time+sel.burst);sel.completed=true;time+=sel.burst;
+  }
+  return {schedule,stats:procs.map(p=>buildStat(p,comp))};
+}
+
+function simulateSRTF(procList) {
+  let procs=procList.map(p=>({...p,remaining:p.burst,completed:false}));
+  let time=0,completed=0; const schedule=[],comp=new Map();
+  let lastProc=null,lastStart=0;
+  while(completed<procs.length){
+    let avail=procs.filter(p=>p.arrival<=time&&!p.completed);
+    if(!avail.length){
+      let next=Math.min(...procs.filter(p=>!p.completed).map(p=>p.arrival));
+      if(lastProc&&lastStart<time)schedule.push({processId:lastProc.id,start:lastStart,end:time});
+      schedule.push({processId:"Idle",start:time,end:next});
+      time=next;lastStart=time;lastProc=null;continue;
+    }
+    avail.sort((a,b)=>a.remaining-b.remaining);const curr=avail[0];
+    if(lastProc!==curr){
+      if(lastProc&&lastStart<time)schedule.push({processId:lastProc.id,start:lastStart,end:time});
+      lastProc=curr;lastStart=time;
+    }
+    let futArr=procs.filter(p=>!p.completed&&p.arrival>time).map(p=>p.arrival);
+    let nextEvent=Math.min(...futArr.concat([time+curr.remaining]));
+    const step=nextEvent-time;curr.remaining-=step;time+=step;
+    if(curr.remaining===0){
+      curr.completed=true;completed++;comp.set(curr.id,time);
+      schedule.push({processId:curr.id,start:lastStart,end:time});
+      lastProc=null;lastStart=time;
+    }
+  }
+  return {schedule,stats:procs.map(p=>buildStat(p,comp))};
+}
+
+function simulateRR(procList,quantum){
+  let procs=procList.map(p=>({...p,remaining:p.burst})).sort((a,b)=>a.arrival-b.arrival);
+  let time=0,idx=0; const ready=[],schedule=[],comp=new Map();
+  const addArr=t=>{while(idx<procs.length&&procs[idx].arrival<=t)ready.push(procs[idx++]);};
+  addArr(time);
+  while(ready.length||idx<procs.length){
+    if(!ready.length){schedule.push({processId:"Idle",start:time,end:procs[idx].arrival});time=procs[idx].arrival;addArr(time);continue;}
+    let p=ready.shift(),exec=Math.min(p.remaining,quantum);
+    schedule.push({processId:p.id,start:time,end:time+exec});
+    time+=exec;p.remaining-=exec;addArr(time);
+    if(p.remaining===0)comp.set(p.id,time);else ready.push(p);
+  }
+  return {schedule,stats:procList.map(p=>buildStat(p,comp))};
+}
+
+/* ═══════════════════════════════════════
+   MLFQ — 3 queues: Q1=RR(q1), Q2=RR(q2), Q3=FCFS
+   Each segment carries a .queue property (1,2,3)
+═══════════════════════════════════════ */
+function simulateMLFQ(procList, q1, q2) {
+  // Each process gets: remaining, queue level (1=highest), demoted flag
+  let procs = procList.map(p => ({
+    ...p,
+    remaining: p.burst,
+    queueLevel: 1,    // starts in Q1
+    completed: false
+  }));
+
+  let time = 0;
+  const schedule = [], comp = new Map();
+
+  // Sort arrivals for efficient scanning
+  const sorted = [...procs].sort((a,b) => a.arrival - b.arrival);
+
+  // Helper: add newly arrived processes to their queue
+  // Returns: {q1:[], q2:[], q3:[]} ready queues
+  // We maintain three separate ready queues
+  const q1Ready = [], q2Ready = [], q3Ready = [];
+  let nextArrivalIdx = 0;
+
+  function enqueueArrivals(t) {
+    while (nextArrivalIdx < sorted.length && sorted[nextArrivalIdx].arrival <= t) {
+      const p = sorted[nextArrivalIdx++];
+      // find the matching live proc object
+      const live = procs.find(x => x.id === p.id);
+      if (!live.completed) q1Ready.push(live);
+    }
+  }
+
+  enqueueArrivals(0);
+
+  const allDone = () => procs.every(p => p.completed);
+
+  while (!allDone()) {
+    // Pick from highest non-empty queue
+    let chosen = null, chosenQ = 0, quantum = 0;
+
+    if (q1Ready.length) { chosen = q1Ready.shift(); chosenQ = 1; quantum = q1; }
+    else if (q2Ready.length) { chosen = q2Ready.shift(); chosenQ = 2; quantum = q2; }
+    else if (q3Ready.length) { chosen = q3Ready.shift(); chosenQ = 3; quantum = Infinity; }
+    else {
+      // CPU idle — jump to next arrival
+      const nextArr = sorted.find(p => !procs.find(x=>x.id===p.id).completed &&
+        procs.find(x=>x.id===p.id).queueLevel && sorted[nextArrivalIdx]?.arrival > time);
+      const jumpTo = sorted[nextArrivalIdx]?.arrival ?? time + 1;
+      schedule.push({ processId: 'Idle', start: time, end: jumpTo, queue: 0 });
+      time = jumpTo;
+      enqueueArrivals(time);
+      continue;
+    }
+
+    // Execute up to quantum (or until a higher-priority process arrives)
+    let exec = Math.min(chosen.remaining, quantum === Infinity ? chosen.remaining : quantum);
+
+    // Check if any higher-prio process arrives during this slice
+    if (chosenQ > 1) {
+      const higherArr = sorted
+        .filter(p => !procs.find(x=>x.id===p.id).completed && procs.find(x=>x.id===p.id).arrival > time && procs.find(x=>x.id===p.id).arrival < time + exec)
+        .map(p => p.arrival);
+      // Recheck with actual live procs
+      const earlyArr = procs
+        .filter(p => !p.completed && p.arrival > time && p.arrival < time + exec)
+        .map(p => p.arrival);
+      if (earlyArr.length) exec = Math.min(exec, Math.min(...earlyArr) - time);
+    }
+
+    // Preemption by higher queue arrival (for Q2/Q3)
+    if (chosenQ > 1) {
+      let preemptAt = time + exec;
+      for (const p of procs) {
+        if (!p.completed && p.arrival > time && p.arrival < preemptAt && p.queueLevel < chosenQ) {
+          preemptAt = p.arrival;
+        }
+      }
+      exec = preemptAt - time;
+    }
+    // Also check new arrivals preempt Q2/Q3 while running
+    {
+      let preemptAt = time + exec;
+      for (const p of sorted) {
+        const live = procs.find(x => x.id === p.id);
+        if (!live.completed && live.arrival === undefined) continue;
+        if (!live.completed && live.arrival > time && live.arrival < preemptAt && chosenQ > 1) {
+          preemptAt = live.arrival;
+        }
+      }
+      exec = Math.min(exec, preemptAt - time);
+      if (exec <= 0) exec = 1;
+    }
+
+    const segStart = time;
+    const segEnd = time + exec;
+    schedule.push({ processId: chosen.id, start: segStart, end: segEnd, queue: chosenQ });
+    chosen.remaining -= exec;
+    time = segEnd;
+    enqueueArrivals(time);
+
+    if (chosen.remaining <= 0) {
+      chosen.completed = true;
+      comp.set(chosen.id, time);
+    } else {
+      // Demote: Q1→Q2, Q2→Q3, Q3 stays
+      const nextQ = Math.min(chosenQ + 1, 3);
+      chosen.queueLevel = nextQ;
+      if (nextQ === 1) q1Ready.push(chosen);
+      else if (nextQ === 2) q2Ready.push(chosen);
+      else q3Ready.push(chosen);
+    }
+  }
+
+  return { schedule, stats: procList.map(p => buildStat(p, comp)) };
+}
+
+function buildStat(p,comp){
+  const ct=comp.get(p.id)||0;
+  return {id:p.id,arrival:p.arrival,burst:p.burst,ct,tat:ct-p.arrival,wt:(ct-p.arrival)-p.burst};
+}
+
+/* ═══════════════════════════════════════
+   ANIMATED GANTT DRAW
+═══════════════════════════════════════ */
+let currentSegments = [];
+let colorMap = new Map();
+let ganttAnimId = null;
+
+function drawGanttFrame(schedule, procColors, progress, isMlfq) {
+  // progress: 0..1 (how much of timeline is revealed)
+  const W=ganttCanvas.width, H=ganttCanvas.height;
+  const mL=isMlfq?90:55, mR=25, mT=isMlfq?22:50;
+  const barH=isMlfq?38:60;
+  const rowGap=isMlfq?14:0;
+  const numRows=isMlfq?3:1;
+  const chartW=W-mL-mR;
+  const totalTime=schedule[schedule.length-1].end;
+
+  // MLFQ queue colors (lane tints)
+  const MLFQ_LANE = [
+    null, // index 0 unused
+    { tint:'rgba(249,115,22,.13)', label:'Q1 · RR',   labelCol:'#f97316' },
+    { tint:'rgba(168,85,247,.13)', label:'Q2 · RR',   labelCol:'#a855f7' },
+    { tint:'rgba(16,185,129,.10)', label:'Q3 · FCFS', labelCol:'#10b981' },
+  ];
+
+  ctx.clearRect(0,0,W,H);
+
+  // bg
+  const bgGrad=ctx.createLinearGradient(0,0,0,H);
+  bgGrad.addColorStop(0,'rgba(0,10,25,.95)');
+  bgGrad.addColorStop(1,'rgba(0,5,15,.98)');
+  ctx.fillStyle=bgGrad; ctx.fillRect(0,0,W,H);
+
+  const totalDrawH = numRows * barH + (numRows-1) * rowGap;
+
+  // MLFQ: draw queue lane backgrounds
+  if (isMlfq) {
+    for (let q=1; q<=3; q++) {
+      const rowY = mT + (q-1)*(barH+rowGap);
+      ctx.fillStyle = MLFQ_LANE[q].tint;
+      roundRect(ctx, mL, rowY, chartW, barH, 6); ctx.fill();
+      // lane label
+      ctx.save();
+      ctx.font = "bold 9px 'Space Mono'";
+      ctx.fillStyle = MLFQ_LANE[q].labelCol;
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(MLFQ_LANE[q].label, mL-6, rowY + barH/2);
+      ctx.restore();
+    }
+  }
+
+  // grid lines (across full height)
+  const ticks=Math.min(totalTime,16);
+  const step=Math.ceil(totalTime/ticks);
+  for(let t=0;t<=totalTime;t+=step){
+    const x=mL+(t/totalTime)*chartW;
+    ctx.strokeStyle='rgba(0,212,255,.07)';ctx.lineWidth=1;ctx.setLineDash([4,4]);
+    ctx.beginPath();ctx.moveTo(x,mT);ctx.lineTo(x,mT+totalDrawH);ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle='rgba(0,180,220,.6)';
+    ctx.font="bold 10px 'Space Mono'";ctx.textAlign='center';
+    ctx.fillText(t,x,mT+totalDrawH+18);
+  }
+
+  // axis
+  ctx.strokeStyle='rgba(0,212,255,.3)';ctx.lineWidth=1.5;ctx.setLineDash([]);
+  ctx.beginPath();ctx.moveTo(mL,mT+totalDrawH);ctx.lineTo(W-mR+5,mT+totalDrawH);ctx.stroke();
+
+  const revealX=mL+progress*chartW;
+
+  for(const seg of schedule){
+    const x1=mL+(seg.start/totalTime)*chartW;
+    const x2=mL+(seg.end/totalTime)*chartW;
+    if(x1>revealX) continue;
+    const x2c=Math.min(x2,revealX);
+    const w=Math.max(2,x2c-x1);
+    const isIdle=seg.processId==='Idle';
+    const col=isIdle?null:procColors.get(seg.processId);
+
+    // Row Y for MLFQ
+    let rowY = mT;
+    if (isMlfq && seg.queue >= 1) {
+      rowY = mT + (seg.queue - 1) * (barH + rowGap);
+    }
+
+    if(isIdle){
+      ctx.fillStyle='rgba(20,40,60,.8)';
+    } else {
+      const grad=ctx.createLinearGradient(x1,rowY,x1,rowY+barH);
+      grad.addColorStop(0,col.bg+'dd');
+      grad.addColorStop(1,col.bg+'88');
+      ctx.fillStyle=grad;
+    }
+    roundRect(ctx,x1,rowY,w,barH,Math.min(6,w/2));ctx.fill();
+
+    if(!isIdle&&w>3){
+      const shimmerPos=(Date.now()%2000)/2000;
+      const sx=x1+shimmerPos*(x2-x1);
+      const shGrad=ctx.createLinearGradient(sx-20,0,sx+20,0);
+      shGrad.addColorStop(0,'rgba(255,255,255,0)');
+      shGrad.addColorStop(.5,'rgba(255,255,255,.12)');
+      shGrad.addColorStop(1,'rgba(255,255,255,0)');
+      roundRect(ctx,x1,rowY,x2c-x1,barH,Math.min(6,w/2));
+      ctx.fillStyle=shGrad; ctx.fill();
+    }
+
+    if(!isIdle&&w>3){
+      ctx.strokeStyle=col.border+'88';ctx.lineWidth=1;
+      roundRect(ctx,x1,rowY,w,barH,Math.min(6,w/2));ctx.stroke();
+      ctx.strokeStyle=col.border+'cc';ctx.lineWidth=1.5;
+      ctx.beginPath();ctx.moveTo(x1+4,rowY+1);ctx.lineTo(x1+w-4,rowY+1);ctx.stroke();
+    }
+
+    const fullW=Math.max(2,x2-x1);
+    ctx.font="bold 11px 'Space Mono'";ctx.textAlign='center';ctx.textBaseline='middle';
+    if(w>32&&x2c>=x2-2){
+      ctx.fillStyle=isIdle?'rgba(100,160,190,.7)':'#ffffff';
+      ctx.fillText(seg.processId,x1+w/2,rowY+barH/2);
+    }
+    if(w>45&&x2c>=x2-2){
+      ctx.font="9px 'Space Mono'";
+      ctx.fillStyle=isIdle?'rgba(80,150,180,.5)':col.border+'bb';
+      ctx.fillText(`${seg.start}→${seg.end}`,x1+w/2,rowY-8);
+    }
+
+    if(x2c<x2&&!isIdle){
+      const egGrad=ctx.createLinearGradient(x2c-12,0,x2c+2,0);
+      egGrad.addColorStop(0,'rgba(255,255,255,0)');
+      egGrad.addColorStop(1,col.border+'ff');
+      ctx.fillStyle=egGrad;
+      ctx.fillRect(x2c-12,rowY,14,barH);
+      ctx.fillStyle=col.border;
+      ctx.shadowBlur=18;ctx.shadowColor=col.bg;
+      ctx.fillRect(x2c-1,rowY,2,barH);
+      ctx.shadowBlur=0;
+    }
+  }
+
+  // traveling time cursor (full height)
+  ctx.strokeStyle='rgba(0,212,255,.5)';ctx.lineWidth=1;ctx.setLineDash([3,4]);
+  ctx.beginPath();ctx.moveTo(revealX,mT-8);ctx.lineTo(revealX,mT+totalDrawH+4);ctx.stroke();
+  ctx.setLineDash([]);
+  const curTime=(progress*totalTime).toFixed(1);
+  ctx.fillStyle='rgba(0,212,255,.9)';
+  ctx.font="bold 9px 'Space Mono'";ctx.textAlign='center';ctx.textBaseline='bottom';
+  ctx.fillText('t='+curTime,revealX,mT-10);
+
+  if (!isMlfq) {
+    ctx.save();ctx.translate(14,mT+barH/2);ctx.rotate(-Math.PI/2);
+    ctx.font="bold 9px 'Space Mono'";ctx.fillStyle='rgba(0,212,255,.4)';
+    ctx.textAlign='center';ctx.fillText('CPU',0,0);ctx.restore();
+  }
+}
+
+function roundRect(ctx,x,y,w,h,r){
+  ctx.beginPath();
+  ctx.moveTo(x+r,y);ctx.lineTo(x+w-r,y);ctx.quadraticCurveTo(x+w,y,x+w,y+r);
+  ctx.lineTo(x+w,y+h-r);ctx.quadraticCurveTo(x+w,y+h,x+w-r,y+h);
+  ctx.lineTo(x+r,y+h);ctx.quadraticCurveTo(x,y+h,x,y+h-r);
+  ctx.lineTo(x,y+r);ctx.quadraticCurveTo(x,y,x+r,y);ctx.closePath();
+}
+
+function animateGantt(schedule, procColors, isMlfq) {
+  if(ganttAnimId) cancelAnimationFrame(ganttAnimId);
+
+  // Resize canvas height for MLFQ (3 rows) vs normal (1 row)
+  if (isMlfq) {
+    ganttCanvas.height = 200; // 3 rows: 3*38 + 2*14 + margins
+  } else {
+    ganttCanvas.height = 200;
+  }
+
+  const duration = Math.min(1600, 600 + schedule.length * 80);
+  const start = performance.now();
+
+  function frame(now) {
+    const elapsed = now - start;
+    let t = Math.min(elapsed / duration, 1);
+    t = 1 - Math.pow(1-t, 3);
+
+    drawGanttFrame(schedule, procColors, t, isMlfq);
+    progressFill.style.width = (t * 100) + '%';
+
+    if (t < 1) {
+      ganttAnimId = requestAnimationFrame(frame);
+    } else {
+      ganttAnimId = requestAnimationFrame(function loop() {
+        drawGanttFrame(schedule, procColors, 1, isMlfq);
+        requestAnimationFrame(loop);
+      });
+    }
+  }
+  ganttAnimId = requestAnimationFrame(frame);
+}
+
+function drawGantt(schedule, isMlfq) {
+  currentSegments = schedule;
+  colorMap = new Map();
+  ganttLegend.innerHTML = '';
+  if(!schedule.length) { ctx.clearRect(0,0,ganttCanvas.width,ganttCanvas.height); return; }
+
+  let ci=0;
+  for(const seg of schedule){
+    if(seg.processId!=='Idle'&&!colorMap.has(seg.processId))
+      colorMap.set(seg.processId, PALETTE[ci++%PALETTE.length]);
+  }
+
+  animateGantt(schedule, colorMap, isMlfq);
+  buildLegend(colorMap, schedule, isMlfq);
+}
+
+function buildLegend(procColors, schedule, isMlfq) {
+  ganttLegend.innerHTML = '';
+  if (isMlfq) {
+    const badges = [
+      { cls:'mlfq-q1', label:'Q1 · RR (highest priority)' },
+      { cls:'mlfq-q2', label:'Q2 · RR (medium priority)' },
+      { cls:'mlfq-q3', label:'Q3 · FCFS (lowest priority)' },
+    ];
+    badges.forEach(b => {
+      const li = document.createElement('div');
+      li.className = `legend-item mlfq-queue-badge ${b.cls}`;
+      li.textContent = b.label;
+      ganttLegend.appendChild(li);
+    });
+    // divider
+    const div = document.createElement('div');
+    div.style.cssText = 'width:100%;height:1px;background:rgba(0,212,255,.1);margin:4px 0;';
+    ganttLegend.appendChild(div);
+  }
+  if(schedule.find(s=>s.processId==='Idle')){
+    const li=document.createElement('div'); li.className='legend-item';
+    li.innerHTML=`<span class="legend-dot" style="background:#1e3a4a;border:1px solid #2d5a72"></span>IDLE`;
+    ganttLegend.appendChild(li);
+  }
+  procColors.forEach((col,pid)=>{
+    const li=document.createElement('div'); li.className='legend-item';
+    li.style.animationDelay = (Array.from(procColors.keys()).indexOf(pid)*0.06)+'s';
+    li.innerHTML=`<span class="legend-dot" style="background:${col.bg}"></span>${pid}`;
+    ganttLegend.appendChild(li);
+  });
+}
+
+/* ═══════════════════════════════════════
+   TOOLTIP
+═══════════════════════════════════════ */
+function setupTooltip() {
+  ganttCanvas.addEventListener('mousemove', e => {
+    if(!currentSegments.length){tooltip.style.display='none';return;}
+    const rect=ganttCanvas.getBoundingClientRect();
+    const scaleX=ganttCanvas.width/rect.width;
+    const scaleY=ganttCanvas.height/rect.height;
+    const mouseX=(e.clientX-rect.left)*scaleX;
+    const mouseY=(e.clientY-rect.top)*scaleY;
+    const mL=55,mR=25;
+    const isMlfq=algoSelect.value==='MLFQ';
+    const total=currentSegments[currentSegments.length-1]?.end;
+    if(!total) return;
+    const cW=ganttCanvas.width-mL-mR;
+    const barH=isMlfq?38:60;
+    const rowGap=isMlfq?14:0;
+    const mT=isMlfq?22:50;
+    for(const seg of currentSegments){
+      const x1=mL+(seg.start/total)*cW;
+      const x2=mL+(seg.end/total)*cW;
+      const rowY=isMlfq&&seg.queue>=1 ? mT+(seg.queue-1)*(barH+rowGap) : mT;
+      if(mouseX>=x1&&mouseX<=x2&&mouseY>=rowY&&mouseY<=rowY+barH){
+        const col=colorMap.get(seg.processId);
+        const dur=seg.end-seg.start;
+        tooltip.style.display='block';
+        tooltip.style.borderLeftColor=col?col.bg:'#2d5a72';
+        const queueLabel = seg.queue ? ` · Q${seg.queue}` : '';
+        tooltip.innerHTML=`<span style="color:${col?col.bg:'#5d8da8'}">${seg.processId}</span>${queueLabel}&nbsp;&nbsp;[${seg.start} → ${seg.end}]&nbsp;&nbsp;<span style="color:#5d8da8">Δ${dur}</span>`;
+        tooltip.style.left=(e.clientX+18)+'px';
+        tooltip.style.top=(e.clientY-38)+'px';
+        return;
+      }
+    }
+    tooltip.style.display='none';
+  });
+  ganttCanvas.addEventListener('mouseleave',()=>tooltip.style.display='none');
+}
+
+/* ═══════════════════════════════════════
+   COUNTER ANIMATION
+═══════════════════════════════════════ */
+function animateCounter(el, from, to, duration=600) {
+  const start = performance.now();
+  function tick(now) {
+    const t = Math.min((now-start)/duration, 1);
+    const eased = 1-Math.pow(1-t,3);
+    el.textContent = (from + (to-from)*eased).toFixed(2);
+    if(t<1) requestAnimationFrame(tick);
+    else el.textContent = to.toFixed(2);
+  }
+  requestAnimationFrame(tick);
+}
+
+/* ═══════════════════════════════════════
+   STATS TABLE
+═══════════════════════════════════════ */
+function updateStats(stats, algoName, quantum=null) {
+  statsBody.innerHTML='';
+  let totTAT=0,totWT=0;
+  stats.forEach((s,i)=>{
+    const col=colorMap.get(s.id)||{bg:'#5d8da8'};
+    const tr=document.createElement('tr');
+    tr.style.animationDelay=(i*0.07)+'s';
+    tr.classList.add('new-row-anim');
+    tr.innerHTML=`
+      <td><span class="proc-color-swatch" style="background:${col.bg}"></span>${s.id}</td>
+      <td>${s.arrival}</td><td>${s.burst}</td><td>${s.ct}</td>
+      <td style="color:#a5f3fc" class="tat-val">${s.tat.toFixed(2)}</td>
+      <td style="color:#86efac" class="wt-val">${s.wt.toFixed(2)}</td>
+    `;
+    statsBody.appendChild(tr);
+    totTAT+=s.tat; totWT+=s.wt;
+  });
+
+  const avgTAT=(totTAT/stats.length);
+  const avgWT=(totWT/stats.length);
+
+  avgStatsDiv.innerHTML=`
+    <div class="avg-item">
+      <span class="avg-label">AVG TURNAROUND</span>
+      <span class="avg-val" id="avgTATVal">0.00</span>
+    </div>
+    <div class="avg-item">
+      <span class="avg-label">AVG WAITING</span>
+      <span class="avg-val wt" id="avgWTVal">0.00</span>
+    </div>
+  `;
+  // counter animations
+  setTimeout(()=>{
+    const tatEl=document.getElementById('avgTATVal');
+    const wtEl=document.getElementById('avgWTVal');
+    if(tatEl) animateCounter(tatEl,0,avgTAT,800);
+    if(wtEl)  animateCounter(wtEl, 0,avgWT, 900);
+  }, 200);
+
+  const qStr=(algoName==='Round Robin'&&quantum)?` · Q=${quantum}`:(algoName==='MLFQ'&&quantum)?` · Q1=${quantum[0]} Q2=${quantum[1]}`:'';
+  const desc={
+    'First Come First Serve':'Non-preemptive · ordered by arrival time',
+    'Shortest Job First (Non-preemptive)':'Non-preemptive · shortest burst selected at dispatch',
+    'SRTF (Preemptive SJF)':'Preemptive · switches on shorter remaining time arrival',
+    'Round Robin':'Preemptive · cyclic time-sharing with fixed quantum',
+    'MLFQ':'3 queues · Q1=RR, Q2=RR, Q3=FCFS · demotion on quantum expiry',
+  };
+  algoInfoDiv.textContent=`${algoName}${qStr} — ${desc[algoName]||''}`;
+}
+
+/* ═══════════════════════════════════════
+   RUN SIMULATION
+═══════════════════════════════════════ */
+function runSimulation() {
+  const rows=document.querySelectorAll('#tableBody tr');
+  let fresh=[];
+  rows.forEach((row,i)=>{
+    const idI=row.querySelector('input[data-field="id"]');
+    const arrI=row.querySelector('input[data-field="arrival"]');
+    const bstI=row.querySelector('input[data-field="burst"]');
+    if(idI&&arrI&&bstI)
+      fresh.push({id:idI.value.trim()||`P${i+1}`,arrival:Math.max(0,Number(arrI.value)||0),burst:Math.max(1,Number(bstI.value)||1)});
+  });
+  if(!fresh.length) return;
+  processes=fresh;
+
+  const algo=algoSelect.value;
+  let schedule,stats,name='',qVal=null;
+  let isMlfq = algo === 'MLFQ';
+  try{
+    if(algo==='FCFS')      {({schedule,stats}=simulateFCFS(processes));name='First Come First Serve';}
+    else if(algo==='SJF')  {({schedule,stats}=simulateSJF(processes)); name='Shortest Job First (Non-preemptive)';}
+    else if(algo==='SRTF') {({schedule,stats}=simulateSRTF(processes));name='SRTF (Preemptive SJF)';}
+    else if(algo==='RR')   {qVal=Math.max(1,parseInt(quantumInput.value)||2);({schedule,stats}=simulateRR(processes,qVal));name='Round Robin';}
+    else if(algo==='MLFQ') {
+      const q1=Math.max(1,parseInt(document.getElementById('mlfqQ1').value)||2);
+      const q2=Math.max(1,parseInt(document.getElementById('mlfqQ2').value)||4);
+      qVal=[q1,q2];
+      ({schedule,stats}=simulateMLFQ(processes,q1,q2));
+      name='MLFQ';
+    }
+
+    drawGantt(schedule, isMlfq);
+    updateStats(stats,name,qVal);
+
+    // particle burst from run button
+    const btnRect=runBtn.getBoundingClientRect();
+    const bx=btnRect.left+btnRect.width/2;
+    const by=btnRect.top+btnRect.height/2;
+    spawnBurst(bx, by, '#00d4ff', 45);
+    spawnBurst(bx, by, '#10ffc0', 20);
+    spawnRing(bx, by, '#00d4ff');
+
+    runBtn.classList.add('run-animation');
+    setTimeout(()=>runBtn.classList.remove('run-animation'),700);
+
+    // reset progress bar
+    progressFill.style.transition='none';
+    progressFill.style.width='0%';
+    setTimeout(()=>{ progressFill.style.transition='width 1.2s cubic-bezier(.16,1,.3,1)'; },50);
+
+  } catch(err){console.error(err);}
+}
+
+function toggleQuantum(){
+  const v = algoSelect.value;
+  v === 'RR'
+    ? quantumGroup.classList.remove('disabled')
+    : quantumGroup.classList.add('disabled');
+  v === 'MLFQ'
+    ? mlfqGroup.classList.remove('disabled')
+    : mlfqGroup.classList.add('disabled');
+}
+const mlfqGroup = document.getElementById('mlfqGroup');
+
+algoSelect.addEventListener('change', toggleQuantum);
+runBtn.addEventListener('click', runSimulation);
+renderProcessTable();
+toggleQuantum();
+setupTooltip();
+setTimeout(()=>runSimulation(), 100);
+</script>
+</body>
+</html>
